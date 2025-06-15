@@ -1,0 +1,10 @@
+name: Release
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+jobs:
+    publish:
+        uses: AsatoCorp/build-toolchain/.github/workflows/release.yml@main
+        secrets: inherit

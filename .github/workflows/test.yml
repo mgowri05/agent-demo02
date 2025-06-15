@@ -1,0 +1,11 @@
+name: Build and Test
+on:
+  pull_request:
+    branches:
+      - main
+      - cdw
+
+jobs:
+    build-test:
+        uses: AsatoCorp/build-toolchain/.github/workflows/build-test.yml@main
+        secrets: inherit

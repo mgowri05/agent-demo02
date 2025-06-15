@@ -1,0 +1,4 @@
+[submodule "toolchain"]
+	path = toolchain
+	url = git@github.com:AsatoCorp/build-toolchain.git
+	branch = main

@@ -1,0 +1,1 @@
+../toolchain/devcontainer/minikube/minikube-initialize-command.sh

@@ -1,0 +1,11 @@
+
+# Configmap set when deploying in a k8s cluster.  
+env:
+  configmap:
+
+image:
+  repository: ## usually asato/<appname>. But will be overridden by the build.mk file.
+  pullPolicy: IfNotPresent
+  tag: TAG_SET_BY_MAKEFILE
+  imagePullSecrets: 
+## Add any other values below.

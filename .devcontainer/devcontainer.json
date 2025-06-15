@@ -1,0 +1,6 @@
+{
+    "name": "shadowit",
+    "image": "harbor.asato.ai/devcontainers/python-minikube:latest",
+    "remoteUser": "vscode",
+    "initializeCommand": "./.devcontainer/minikube-initialize-command.sh"
+}
