@@ -1,0 +1,10 @@
+name: Submodule Update
+
+on:
+  repository_dispatch:
+    types: [submodule-updated] # This event type is sent by the notify-parent.yml workflow
+
+jobs:
+    publish:
+        uses: AsatoCorp/build-toolchain/.github/workflows/update-submodule.yml@main
+        secrets: inherit
