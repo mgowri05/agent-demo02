@@ -2,3 +2,8 @@
 	path = toolchain
 	url = git@github.com:AsatoCorp/build-toolchain.git
 	branch = main
+
+[submodule "agent-asato"]
+	path = agent-asato
+	url = git@github.com:AsatoCorp/agent-asato.git
+	branch = main

@@ -1,0 +1,7 @@
+#!/bin/bash
+
+helm template test ./helm > /tmp/agentTemplate.yaml
+yq '.spec.template.spec.agentConfig' < /tmp/agentTemplate.yaml > /tmp/agent.yaml
+export AGENT_CONFIG_FILE=/tmp/agent.yaml
+
+./bin/run $1

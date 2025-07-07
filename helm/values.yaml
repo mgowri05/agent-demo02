@@ -1,11 +1,61 @@
 
-# Configmap set when deploying in a k8s cluster.  
+# Configmap set when deploying in a k8s cluster.
 env:
-  configmap:
+  configmap: agent-svc-configmap
+
+secrets:
+  # name of the secret that is in asato namespace, used to set env vars in the agent deployment and cronjob
+  asatoSecret: asato-secret
+
+labels:
+  common: agent-svc
+  app: agent-svc
+
+replicaCount: 1
+containerPort: 8000
+
+rollingUpdate:
+  maxSurge: 1
+  maxUnavailable: 1
+
+resources:
+  requests:
+    cpu: "100m"
+    memory: 350Mi
+  limits:
+    cpu: "200m"
+    memory: 512Mi
+
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 5
+  targetMemoryUtilizationPercentage: 80
 
 image:
-  repository: ## usually asato/<appname>. But will be overridden by the build.mk file.
+  repository: harbor.asato.ai/dev/asato/agent-svc ## usually asato/<appname>. But will be overridden by the build.mk file.
   pullPolicy: IfNotPresent
-  tag: TAG_SET_BY_MAKEFILE
-  imagePullSecrets: 
+  tag: v0.0.1-27f1124
+  imagePullSecret: harborregistrysecret
 ## Add any other values below.
+
+agentConfig:
+  id: "agent-demosvc"
+  title: "agent-demosvc"
+  description: "Description of this agent-svc..."
+  serviceUrl: http://localhost:8000
+  steps:
+    - name: "report_generation"
+      systemPrompt: |
+        "You are an intelligent agent tasked to assist in providing response to user queries."
+  mcpServers:
+    - name: "mcp-server"
+      endpoint: "https://api.dev.asato.ai/mcp/"
+      tools:
+        - websearch
+  type: "scheduled" # scheduled, conversational, event, Future learning, autonomous
+  schedule: "*/5 * * * *"
+  scope: "tenant" # global
+  userPrompt: |
+    "What does Asato do?"
+  shouldSummarize: "true"

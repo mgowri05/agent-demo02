@@ -1,0 +1,141 @@
+{{- if eq .Values.agentConfig.scope "global" }}
+apiVersion: platform.asato.ai/v1
+kind: Agent
+metadata:
+  labels:
+    app.kubernetes.io/name: platform-asato-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: {{ .Release.Name }}
+  namespace: asato
+spec:
+  version: {{ .Chart.AppVersion }}
+  commonLabels:
+    commonKey: {{ .Values.labels.common }}
+  env:
+    - name: AGENT_CONFIG_FILE
+      value: /config/agent.yaml
+    - name: LOG_LEVEL
+      value: INFO
+    - name: AGENT_TYPE
+      value: {{ .Values.agentConfig.type }}
+  envFrom:
+    - name: {{ .Values.secrets.asatoSecret | default "asato-secret" }}
+      type: secret # secret or configmap
+  agentConfig:
+    id: {{ .Values.agentConfig.id }}
+    title: {{ .Values.agentConfig.title }}
+    description: {{ .Values.agentConfig.description }}
+    serviceUrl: {{ .Values.agentConfig.serviceUrl | default "http://localhost:8000" }}
+    steps:
+      {{- range .Values.agentConfig.steps }}
+      - name: {{ .name }}
+        systemPrompt: |
+          {{ .systemPrompt | nindent 11 }}
+      {{- end }}
+    mcpServers:
+      {{- range .Values.agentConfig.mcpServers }}
+      - name: {{ .name }}
+        endpoint: {{ .endpoint | default "https://api.dev.asato.ai/mcp/" }}
+        tools:
+          {{- range .tools }}
+          - {{ . }}
+          {{- end }}
+      {{- end }}
+    scope: {{ .Values.agentConfig.scope | default "tenant" }}
+    type: {{ .Values.agentConfig.type }}
+    userPrompt: |
+      {{ .Values.agentConfig.userPrompt | nindent 7 }}
+    shouldSummarize: {{ .Values.agentConfig.shouldSummarize }}
+  service:
+    labels:
+      serviceLabel: {{ .Values.labels.app }}
+    servicePorts:
+      - name: http
+        port: {{ .Values.containerPort | default 8000 }}
+        targetPort: {{ .Values.containerPort | default 8000 }}
+  {{- if ne (default "none" .Values.agentConfig.type) "scheduled" }}
+  deployment:
+    labels: # labels are applied to the deployment resource
+      deploymentLabel: {{ .Values.labels.app }}
+    replicas: {{ .Values.replicaCount | default 1 }}
+    containerImage: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+    command: ["gunicorn"]
+    args:
+      [
+        "-w",
+        "2",
+        "-k",
+        "uvicorn.workers.UvicornWorker",
+        "main:app",
+        "--bind",
+        "0.0.0.0:{{ .Values.containerPort | default 8000 }}",
+        "--timeout",
+        "180",
+      ]
+    imagePullPolicy: Always
+    ports:
+      - name: http
+        containerPort: {{ .Values.containerPort | default 8000 }}
+    resources:
+      requests:
+        cpu: {{ .Values.resources.requests.cpu | default "100m" }}
+        memory: {{ .Values.resources.requests.memory | default "350Mi" }}
+      limits:
+        cpu: {{ .Values.resources.limits.cpu | default "200m" }}
+        memory: {{ .Values.resources.limits.memory | default "512Mi" }}
+    imagePullSecret: {{ .Values.image.imagePullSecret | default "harborregistrysecret" }}
+  {{- else }}
+  cronJob:
+    labels: # labels are applied to the cronJob resource
+      cronJobLabel: {{ .Values.labels.app }}
+    schedule: "{{ .Values.agentConfig.schedule }}"
+    containerImage: {{ .Values.image.repository }}:{{ .Values.image.tag }}
+    command: ["python"]
+    args:
+      [
+        "-m",
+        "scheduled_agents",
+      ]
+    imagePullPolicy: Always
+    resources:
+      requests:
+        cpu: {{ .Values.resources.requests.cpu | default "100m" }}
+        memory: {{ .Values.resources.requests.memory | default "350Mi" }}
+      limits:
+        cpu: {{ .Values.resources.limits.cpu | default "200m" }}
+        memory: {{ .Values.resources.limits.memory | default "512Mi" }}
+    restartPolicy: OnFailure
+    imagePullSecret: {{ .Values.image.imagePullSecret | default "harborregistrysecret" }}
+  {{- end }}
+  authorizationPolicy:
+    labels: # labels are applied to the authorizationPolicy resource
+      authorizationPolicyLabel: {{ .Values.labels.app }}
+    rules:
+      namespaces:
+        - dataproduct
+        - asato
+      methods:
+        - GET
+        - POST
+      paths:
+        - "*"
+    healthCheck:
+      paths:
+        - /api/v1/healthz
+        - /api/v1/readyz
+        - /metrics
+      methods:
+        - GET
+  horizontalPodAutoscaler:
+    enabled: {{ .Values.hpa.enabled | default true }}
+    minReplicas: {{ .Values.hpa.minReplicas | default 1 }}
+    maxReplicas: {{ .Values.hpa.maxReplicas | default 5 }}
+    metrics:
+      - name: memory
+        type: Resource
+        resource:
+          name: memory
+          target:
+            type: Utilization
+            averageUtilization: {{ .Values.hpa.targetMemoryUtilizationPercentage | default 80 }}
+{{- end }}

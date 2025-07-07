@@ -1,9 +1,9 @@
 apiVersion: v2
-name: 
-description: 
+name: agent-svc
+description: Helm Chart for Asato Agent application
 type: application
 version: 0.1.0
 appVersion: "1.0.0"
 maintainers:
-  - name: Asato Corporation 
+  - name: Asato Corporation
     email: support@asato.ai

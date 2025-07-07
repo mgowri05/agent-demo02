@@ -1,0 +1,104 @@
+
+# Configmap set when deploying in a k8s cluster.
+env:
+  configmap: agent-svc-configmap
+
+secrets:
+  # name of the secret that is in asato namespace, used to set env vars in the agent deployment and cronjob
+  asatoSecret: asato-secret
+
+labels:
+  common: agent-svc
+  app: agent-svc
+
+replicaCount: 1
+containerPort: 8000
+
+rollingUpdate:
+  maxSurge: 1
+  maxUnavailable: 1
+
+resources:
+  requests:
+    cpu: "100m"
+    memory: 350Mi
+  limits:
+    cpu: "200m"
+    memory: 512Mi
+
+hpa:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 5
+  targetMemoryUtilizationPercentage: 80
+
+image:
+  repository: harbor.asato.ai/dev/asato/agent-svc ## usually asato/<appname>. But will be overridden by the build.mk file.
+  pullPolicy: IfNotPresent
+  tag: v0.0.1-27f1124
+  imagePullSecret: harborregistrysecret
+## Add any other values below.
+
+agentConfig:
+  id: "agent-demosvc"
+  title: "agent-demosvc"
+  description: "Description of this agent-svc..."
+  serviceUrl: http://localhost:8000
+  steps:
+    - name: "report_generation"
+      systemPrompt: |
+        "You are an intelligent agent tasked with generating a professional Markdown report based on a user's question.
+
+        ## Your Task:
+        1. Generate a detailed and well-structured Markdown report.
+          - Include:
+            - A clear **Title**
+            - A **Summary** (2-3 paragraphs)
+            - Detailed **Sections** and **Subsections**
+            - Bullet points, tables, or lists for clarity where needed.
+          - Format the report in **strict Markdown**.
+          - Do **not** include any explanations, metadata, or extra commentary.
+        2. After generating the Markdown report, immediately **call the tool** `convert_markdown_data_to_pdf` with:
+          - `markdown_data`: The full Markdown report you just created.
+
+        ## Output Format:
+        - Return **only** the tool call to `convert_markdown_data_to_pdf`.
+        - Do not print or echo the Markdown text directly.
+        - Do not explain your reasoning."
+    - name: "email_report"
+      systemPrompt: |
+        "You are an intelligent assistant tasked with preparing an email that summarizes a report and attaches a PDF.
+
+        ## Inputs:
+        - The **Markdown Summary** of the report
+        - The **blob_name** from a PDF file previously generated
+
+        ## Your Task:
+        - Generate:
+          - An **Email Subject** (max 10 words)
+          - An **HTML-formatted Email Body** (3-5 sentences)
+
+        ## Email Body Guidelines:
+        - Use formatting like `<b>`, `<p>`, or `<ul>` for readability
+        - Maintain a professional, informative tone
+        - End with: "Regards, Asato Team"
+
+        ## Final Step:
+        - Call the `send_email_stream` tool with:
+          - `subject`: your generated subject
+          - `body_html`: your generated body
+          - `attachment_blob_name`: blob name where the pdf file is stored
+
+        Do not include any text explanations. Just return the tool call."
+  mcpServers:
+    - name: "mcp-server"
+      endpoint: "https://api.dev.asato.ai/mcp/"
+      tools:
+        - convert_markdown_data_to_pdf
+        - send_email_stream
+  type: "scheduled" # scheduled, conversational, event, Future learning, autonomous
+  schedule: "*/5 * * * *"
+  scope: "tenant" # global
+  userPrompt: |
+    "Generate a report for Shadow IT"
+  shouldSummarize: "true"
