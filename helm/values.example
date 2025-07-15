@@ -39,11 +39,7 @@ image:
   imagePullSecret: harborregistrysecret
 ## Add any other values below.
 
-agentConfig:
-  id: "agent-demosvc"
-  title: "agent-demosvc"
-  description: "Description of this agent-svc..."
-  serviceUrl: http://localhost:8000
+baseAgentConfig:
   steps:
     - name: "report_generation"
       systemPrompt: |
@@ -99,6 +95,19 @@ agentConfig:
   type: "scheduled" # scheduled, conversational, event, Future learning, autonomous
   schedule: "*/5 * * * *"
   scope: "tenant" # global
-  userPrompt: |
-    "Generate a report for Shadow IT"
   shouldSummarize: "true"
+overlayAgentConfig:
+  - name: "agent-report-dp-shadowit"
+    id: "agent-report-dp-shadowit"
+    title: "Report Generator Agent for Shadow IT data product"
+    description: "Agent specialized in generating reports  for Shadow IT data product"
+    serviceUrl: http://localhost:8000
+    userPrompt: |
+      "Generate a report for ShadowIT dataproduct for top 10 applications by usage count."
+  - name: "agent-report-dp-hardwarewarranty"
+    id: "agent-report-dp-hardwarewarranty"
+    title: "Report Generator Agent for Hardware Warranty data product"
+    description: "Agent specialized in generating reports  for Hardware Warranty data product"
+    serviceUrl: http://localhost:8000
+    userPrompt: |
+      "Generate a report for hardwaWarranty dataproduct for assets that are expiring in the next 30 days."
