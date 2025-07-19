@@ -8,6 +8,7 @@ from langchain_core.messages import HumanMessage, AIMessage
 from agents.utils.logger import logger
 from agents.tools.websearch import websearch
 import requests
+import uuid
 
 
 class ScheduledAgentRunner:
@@ -42,7 +43,7 @@ class ScheduledAgentRunner:
         try:
             await self.setup()
             data = {"message": self.agent_config.userPrompt}
-            user_message = HumanMessage(content=data["message"])
+            user_message = HumanMessage(content=data["message"], id=str(uuid.uuid4()))
             self.state.messages.clear()
             self.state.messages.append(user_message)
 
@@ -58,7 +59,9 @@ class ScheduledAgentRunner:
                 )
             ]
             full_response = "".join(chunks)
-            self.state.messages.append(AIMessage(content=full_response))
+            self.state.messages.append(
+                AIMessage(content=full_response), id=str(uuid.uuid4())
+            )
             logger.info(f"Agent execution completed successfully")
             logger.debug(f"Full response from Agent: {full_response}")
 

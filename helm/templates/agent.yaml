@@ -48,6 +48,9 @@ spec:
     userPrompt: |
       {{ .userPrompt | nindent 7 }}
     shouldSummarize: {{ $agentConfig.shouldSummarize }}
+    maxTokens: {{ $agentConfig.maxTokens | default 5000 }}
+    maxTokensBeforeSummary: {{ $agentConfig.maxTokensBeforeSummary | default 5000 }}
+    maxSummaryTokens: {{ $agentConfig.maxSummaryTokens | default 4500 }}
   service:
     labels:
       serviceLabel: {{ $.Values.labels.app }}

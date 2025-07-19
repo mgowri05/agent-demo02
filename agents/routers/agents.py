@@ -2,16 +2,17 @@ from asato.agents.core.state import AgentState
 from asato.agents.core.agents import AsatoAgent
 from fastapi import APIRouter, status
 from agents.utils.config import Settings
-from langchain_core.messages import AIMessageChunk
 from langchain_core.messages import HumanMessage
 from agents.utils.logger import logger
-import json
-import traceback
 from fastapi import APIRouter, status
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
-from agents.schemas.agent_response import AgentResponse, ResponseTypeEnum
-from agents.utils.constants import BUFFER_SIZE
+from fastapi import APIRouter, status
+from agents.schemas.agent_response import AgentResponse
 from agents.tools.websearch import websearch
+from fastapi import APIRouter, HTTPException, status, Request
+import uuid
+import json
+import re
+
 
 router = APIRouter(prefix="/api/v1", tags=["agents"])
 
@@ -44,37 +45,52 @@ async def readiness_check():
     return {"status": "ready"}
 
 
-@router.websocket("/chat")
-async def websocket_endpoint(websocket: WebSocket):
-    await websocket.accept()
-
+@router.post("/chat")
+async def start(request: Request):
+    """This will be used for conversational agents to start the agent with a user message."""
+    # Get userPrompt from the input request
+    user_prompt = None
+    try:
+        data = await request.json()
+        user_prompt = data.get("userPrompt")
+        if not user_prompt:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Missing required field: userPrompt",
+            )
+    except Exception as e:
+        logger.error(f"Error parsing request data: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid request data",
+        )
+    # Load agent configuration
     agent_config = Settings().AGENT_CONFIG
 
-    if agent_config.type != "scheduled":
-        await websocket.send_json(
-            {
-                "error": "Invalid agent type. Only conversational agents are supported for websocket streaming."
-            }
+    # FIXME - this is a temporary fix to ensure the agent type is not 'scheduled'
+    # This should be replaced with a proper configuration validation
+    if agent_config.type == "scheduled":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid agent type. Expected other than scheduled, got '{agent_config.type}'",
         )
-        await websocket.close(code=1003)
-        return
+    # Get headers from the request object
+    tenant_id = request.headers.get("x-tenant-id")
+    token = request.headers.get("Authorization")
+    session_id = request.headers.get("x-session-id", "session-foo")
 
-    tenant_id = websocket.headers.get("x-tenant-id")
-    token = websocket.headers.get("Authorization")
-    session_id = websocket.headers.get("x-session-id", "session-foo")
-
+    missing_headers = []
     if not tenant_id:
-        await websocket.send_json(
-            {"error": "Missing one or more required headers: x-tenant-id"}
+        missing_headers.append("x-tenant-id")
+    if not token:
+        missing_headers.append("Authorization")
+    if not session_id:
+        missing_headers.append("x-session-id")
+    if missing_headers:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Missing one or more required headers: {', '.join(missing_headers)}",
         )
-        await websocket.close(code=1008)
-        return
-
-    await send_agent_response(
-        websocket, "", ResponseTypeEnum.CONNECTION_SUCCESS, "Connected successfully"
-    )
-
-    logger.info(f"[websocket] Client {tenant_id} connected")
 
     state = AgentState(
         session_id=session_id,
@@ -82,9 +98,14 @@ async def websocket_endpoint(websocket: WebSocket):
         step=agent_config.steps[0].name,
         steps=[step.name for step in agent_config.steps],
     )
-    data = {"message": agent_config.userPrompt}
 
-    user_message = HumanMessage(content=data["message"])
+    # By default, use the userPrompt from the agent config if user_prompt is not provided
+    if user_prompt is None:
+        user_prompt = agent_config.userPrompt
+    data = {"message": user_prompt}
+    logger.debug(f"Received user message: {data['message']}")
+
+    user_message = HumanMessage(content=data["message"], id=str(uuid.uuid4()))
     state.messages.clear()
     state.messages.append(user_message)
 
@@ -94,92 +115,39 @@ async def websocket_endpoint(websocket: WebSocket):
     # Create and use the AsatoAgent
     asato_agent = AsatoAgent(agent_config, tools, headers)
     await asato_agent.initialize()
-    # Access the built agent
-    agent = asato_agent.agent
 
-    while True:
-        try:
-            data = await websocket.receive_json()
+    try:
+        logger.debug(f"Starting agent with user message: {user_message.content}")
 
-            # Fetch messages from data
-            if not data or "message" not in data:
-                logger.warning("[websocket] No message found in data")
-                await send_agent_response(
-                    websocket,
-                    session_id,
-                    ResponseTypeEnum.ERROR,
-                    "No message found in data",
-                )
-                continue
-
-            user_message = HumanMessage(content=data["message"])
-            state.messages.clear()
-            state.messages.append(user_message)
-
-            await send_agent_response(
-                websocket, session_id, ResponseTypeEnum.PROCESSING, "Fetching data...\n"
+        # Collect all chunks from the agent's response
+        chunks = [
+            chunk
+            async for chunk in asato_agent.run(
+                state, data, stream=False, stream_size=10
             )
+        ]
 
-            full_response = ""
+        # Join the chunks into a single response string
+        raw_response = "".join(str(chunk) for chunk in chunks)
+        json_dumps = json.dumps(raw_response)
+        # raw_response is the string
+        ai_message_contents = re.findall(
+            r"AIMessage\(content='(.*?)'", json_dumps, re.DOTALL
+        )
+        if ai_message_contents:
+            last_ai_content = ai_message_contents[-1].strip()
+            return {"response": last_ai_content}
+        else:
+            return {"response": ""}
 
-            buffer = ""
-            async for stream_mode, chunk in agent.astream(
-                state,
-                {"messages": [user_message]},
-                stream_mode=["messages", "updates"],
-            ):
-                if stream_mode == "updates":
-                    continue
-
-                msg, metadata = chunk
-
-                if not isinstance(msg, AIMessageChunk):
-                    continue
-
-                if msg.content:
-                    full_response += msg.content
-                    buffer += msg.content
-                    if len(buffer.encode("utf-8")) >= BUFFER_SIZE:
-                        await websocket.send_text(
-                            json.dumps(
-                                {
-                                    "responseType": "stream",
-                                    "content": buffer,
-                                }
-                            )
-                        )
-                        buffer = ""
-
-            # Send final complete message with suggestions
-            await send_agent_response(
-                websocket,
-                session_id,
-                ResponseTypeEnum.AI_RESPONSE_COMPLETE,
-                full_response,
-            )
-
-        except Exception as e:
-            if isinstance(e, WebSocketDisconnect):
-                logger.info(f"[websocket] Client {tenant_id} has disconnected")
-                break
-            else:
-                # Get the traceback details
-                tb = traceback.extract_tb(e.__traceback__)
-                last_trace = tb[-1]  # Get the last frame where the exception occurred
-
-                error_details = (
-                    f"[websocket] Error processing request: {str(e)}\n"
-                    f"Occurred in: {last_trace.filename}, function: {last_trace.name}, line: {last_trace.lineno}"
-                )
-
-                logger.error(error_details)
-
-                error_msg = f"Error processing request: {str(e)}"
-                await send_agent_response(
-                    websocket, session_id, ResponseTypeEnum.ERROR, error_msg
-                )
-
-        finally:
-            # Cleanup
-            logger.info("Closing MCP client")
-            await asato_agent.cleanup()
+    except Exception as e:
+        # Handle the exception
+        logger.error(f"Error starting agent: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to start agent",
+        )
+    finally:
+        # Cleanup
+        logger.info("Closing MCP client")
+        await asato_agent.cleanup()

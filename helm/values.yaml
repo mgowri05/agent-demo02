@@ -53,6 +53,11 @@ baseAgentConfig:
   schedule: "*/5 * * * *"
   scope: "tenant" # global
   shouldSummarize: "true"
+  maxTokens: 5000
+  maxTokensBeforeSummary: 5000
+  maxSummaryTokens: 4500
+# For local testing when you run local_run, keep single agent config.
+# With more than one agent config, the yaml parser will throw an error.
 overlayAgentConfig:
   - name: "agent-report-dp-shadowit"
     id: "agent-report-dp-shadowit"
